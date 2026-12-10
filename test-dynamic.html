@@ -1103,8 +1103,11 @@ function runCatMenu(act){
   if(act === 'rename'){
     renaming = id; addingUnder = null;
     renderCats();
-    const inp = el('catsTree').querySelector('[data-rename-input]');
-    if(inp){ inp.focus(); inp.select(); }
+    /* بعد ما الشيت يتقفل ويرجع الفوكس للصفحة، عشان الحقل ميتقفلش على طول */
+    setTimeout(() => {
+      const inp = el('catsTree').querySelector('[data-rename-input]');
+      if(inp){ inp.focus(); inp.select(); }
+    }, 90);
     return;
   }
   if(act === 'up' || act === 'down'){
