@@ -209,6 +209,18 @@ main{padding:14px 14px 4px}
 }
 .inlineAdd button{border-radius:10px;padding:9px 12px;font-weight:700;border:1px solid var(--line);background:#fff}
 .inlineAdd button.go{background:var(--brand);color:#fff;border-color:var(--brand)}
+.iconBtn.more{font-size:19px;line-height:.9;padding-bottom:3px}
+.menuList{display:flex;flex-direction:column;gap:8px}
+.menuItem{
+  display:flex;align-items:center;gap:8px;width:100%;text-align:right;
+  background:#fff;border:1px solid var(--line);border-radius:12px;padding:13px 14px;
+  font-size:15px;font-weight:600;color:var(--ink);
+}
+.menuItem:active{background:var(--brand-soft)}
+.menuItem.off{opacity:.38}
+.menuItem.cur{border-color:var(--brand);background:var(--brand-soft)}
+.menuItem.danger{color:var(--danger);border-color:#f0d4d1}
+.mvHas{margin-right:auto;color:#a9b4b0;font-weight:700}
 
 /* reports */
 .statGrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -359,7 +371,7 @@ main{padding:14px 14px 4px}
 
     <!-- ===== البنود ===== -->
     <section id="view-cats" class="view" hidden>
-      <p class="hint">اضغط «+» عند أي بند تضيف تحته بند جديد، لأي عدد من المستويات.</p>
+      <p class="hint">«+» تضيف بند جوه بند، و«⋮» فيها: تغيير الاسم، تحريك لأعلى أو لأسفل، نقله جوه بند تاني، أو حذفه. أي عدد من المستويات.</p>
       <div id="catsTree" class="tree"></div>
       <button id="addRootBtn" class="secondary wide" type="button">+ بند رئيسي جديد</button>
     </section>
@@ -470,6 +482,45 @@ main{padding:14px 14px 4px}
       </div>
       <button id="eSave" class="primary" type="button">حفظ التعديل</button>
       <button id="eDel" class="danger" type="button">حذف المصروف</button>
+    </div>
+  </div>
+</div>
+
+<!-- شيت خيارات البند -->
+<div id="sheetMenu" class="sheetWrap" hidden>
+  <div class="backdrop" data-close="menu"></div>
+  <div class="sheet" role="dialog" aria-label="خيارات البند">
+    <div class="sheetHead">
+      <h2 id="menuTitle">البند</h2>
+      <button class="x" data-close="menu" type="button" aria-label="إغلاق">✕</button>
+    </div>
+    <div class="sheetBody"><div id="menuList" class="menuList"></div></div>
+  </div>
+</div>
+
+<!-- شيت نقل بند جوه بند -->
+<div id="sheetMove" class="sheetWrap" hidden>
+  <div class="backdrop" data-close="move"></div>
+  <div class="sheet" role="dialog" aria-label="نقل بند">
+    <div class="sheetHead">
+      <h2 id="moveTitle">نقل البند</h2>
+      <button class="x" data-close="move" type="button" aria-label="إغلاق">✕</button>
+    </div>
+    <div class="sheetBody"><div id="moveList" class="menuList"></div></div>
+  </div>
+</div>
+
+<!-- شيت حذف بند -->
+<div id="sheetDel" class="sheetWrap" hidden>
+  <div class="backdrop" data-close="del"></div>
+  <div class="sheet" role="dialog" aria-label="حذف بند">
+    <div class="sheetHead">
+      <h2 id="delTitle">حذف البند</h2>
+      <button class="x" data-close="del" type="button" aria-label="إغلاق">✕</button>
+    </div>
+    <div class="sheetBody">
+      <p class="hint" id="delInfo" style="margin:0"></p>
+      <div id="delBtns" class="menuList"></div>
     </div>
   </div>
 </div>
@@ -602,6 +653,54 @@ function subtreeIds(id){
   }
   return out;
 }
+function catDepth(id){
+  let n = catById(id), d = 0, guard = 0;
+  while(n && n.parent && guard++ < 60){ d++; n = catById(n.parent); }
+  return d;
+}
+
+/* يصلّح شكل البنود المحفوظة: id ناقص، أب مش موجود، بند جوّه نفسه، ترتيب مكرر.
+   مفيش بند ولا مصروف بيتمسح هنا، الشكل بس بيتظبط. */
+function normalizeCats(list){
+  const out = [], seen = new Set();
+  (Array.isArray(list) ? list : []).forEach(c => {
+    if(!c || typeof c !== 'object') return;
+    const id = String(c.id === undefined || c.id === null ? '' : c.id).trim();
+    const name = String(c.name === undefined || c.name === null ? '' : c.name).trim();
+    if(!id || !name || seen.has(id)) return;
+    seen.add(id);
+    const o = Number(c.order);
+    out.push({id: id, name: name, parent: (c.parent || null), order: isFinite(o) ? o : 0});
+  });
+  const ids = new Set(out.map(c => c.id));
+  out.forEach(c => { if(c.parent && (c.parent === c.id || !ids.has(c.parent))) c.parent = null; });
+  out.forEach(c => {
+    let p = c.parent, guard = 0;
+    while(p && guard++ < 200){
+      if(p === c.id){ c.parent = null; break; }
+      const pn = out.find(x => x.id === p);
+      p = pn ? pn.parent : null;
+    }
+  });
+  const groups = new Map();
+  out.forEach(c => {
+    const k = c.parent || '__root__';
+    if(!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(c);
+  });
+  groups.forEach(g => {
+    g.sort((a, b) => (a.order || 0) - (b.order || 0) || a.name.localeCompare(b.name, 'ar'));
+    g.forEach((c, i) => { c.order = i; });
+  });
+  return out;
+}
+
+function migrateCats(){
+  const next = normalizeCats(cats);
+  if(JSON.stringify(next) !== JSON.stringify(cats)) saveCats(next);
+  else cats = next;
+}
+
 function addCat(name, parent){
   const clean = (name || '').trim();
   if(!clean) return null;
@@ -615,14 +714,52 @@ function renameCat(id, name){
   if(!clean) return;
   saveCats(cats.map(c => c.id === id ? Object.assign({}, c, {name: clean}) : c));
 }
-function deleteCat(id){
+
+/* تحريك بند خطوة لفوق أو لتحت بين أخواته */
+function moveCat(id, dir){
   const node = catById(id);
-  if(!node) return;
+  if(!node) return false;
+  const sibs = kidsOf(node.parent);
+  const i = sibs.findIndex(c => c.id === id);
+  const j = i + dir;
+  if(i < 0 || j < 0 || j >= sibs.length) return false;
+  const arr = sibs.slice();
+  const t = arr[i]; arr[i] = arr[j]; arr[j] = t;
+  const ord = new Map(arr.map((c, k) => [c.id, k]));
+  saveCats(cats.map(c => ord.has(c.id) ? Object.assign({}, c, {order: ord.get(c.id)}) : c));
+  return true;
+}
+
+/* نقل بند جوه بند تاني، أو للمستوى الأول لو newParent فاضي */
+function moveCatTo(id, newParent){
+  const node = catById(id);
+  if(!node) return false;
+  const target = newParent || null;
+  if(target === id) return false;
+  if(target && subtreeIds(id).indexOf(target) > -1) return false;
+  const sibs = kidsOf(target).filter(c => c.id !== id);
+  saveCats(cats.map(c => c.id === id ? Object.assign({}, c, {parent: target, order: sibs.length}) : c));
+  if(target) expanded.add(target);
+  return true;
+}
+
+/* حذف بند: keep = المصاريف تروح للبند اللي فوقه، purge = تتمسح معاه */
+function deleteCat(id, mode){
+  const node = catById(id);
+  if(!node) return null;
   const doomed = subtreeIds(id);
   const fallback = node.parent || null;
+  const snap = {cats: cats.slice(), exp: exp.slice()};
   saveCats(cats.filter(c => doomed.indexOf(c.id) === -1));
-  const nextExp = exp.map(e => doomed.indexOf(e.cat) > -1 ? Object.assign({}, e, {cat: fallback}) : e);
-  saveExp(nextExp);
+  saveExp(mode === 'purge'
+    ? exp.filter(e => doomed.indexOf(e.cat) === -1)
+    : exp.map(e => doomed.indexOf(e.cat) > -1 ? Object.assign({}, e, {cat: fallback}) : e));
+  if(draftCat && doomed.indexOf(draftCat) > -1) setDraftCat(fallback);
+  if(editingCat && doomed.indexOf(editingCat) > -1){
+    editingCat = fallback;
+    el('eCatVal').textContent = pathStr(fallback);
+  }
+  return snap;
 }
 
 /* ================= toast ================= */
@@ -842,11 +979,8 @@ function treeHTML(pid, selected, manage){
       h += '<button class="nodeName" data-pick="' + k.id + '" type="button">' + esc(k.name) + '</button>';
     }
     if(manage && sum > 0) h += '<span class="nodeSum">' + num(sum) + '</span>';
-    if(manage){
-      h += '<button class="iconBtn" data-rename="' + k.id + '" type="button" aria-label="تغيير الاسم">✎</button>';
-      h += '<button class="iconBtn del" data-del="' + k.id + '" type="button" aria-label="حذف">✕</button>';
-    }
-    h += '<button class="iconBtn" data-add="' + k.id + '" type="button" aria-label="إضافة بند تحته">+</button>';
+    h += '<button class="iconBtn" data-add="' + k.id + '" type="button" aria-label="إضافة بند جواه">+</button>';
+    if(manage) h += '<button class="iconBtn more" data-menu="' + k.id + '" type="button" aria-label="خيارات البند">⋮</button>';
     h += '</div>';
     if(addingUnder === k.id){
       h += '<div class="inlineAdd"><input data-newinput="' + k.id + '" placeholder="اسم البند الجديد" maxlength="40">' +
@@ -868,7 +1002,11 @@ function wireTree(box, manage){
     if(expanded.has(id)) expanded.delete(id); else expanded.add(id);
     manage ? renderCats() : renderPickTree();
   }));
-  box.querySelectorAll('[data-pick]').forEach(b => b.addEventListener('click', () => pickCat(b.dataset.pick)));
+  box.querySelectorAll('[data-pick]').forEach(b => b.addEventListener('click', () => {
+    if(manage) openCatMenu(b.dataset.pick);
+    else pickCat(b.dataset.pick);
+  }));
+  box.querySelectorAll('[data-menu]').forEach(b => b.addEventListener('click', () => openCatMenu(b.dataset.menu)));
   box.querySelectorAll('[data-add]').forEach(b => b.addEventListener('click', () => {
     addingUnder = b.dataset.add; expanded.add(addingUnder); renaming = null;
     manage ? renderCats() : renderPickTree();
@@ -912,19 +1050,6 @@ function wireTree(box, manage){
     inp.addEventListener('keydown', ev => { if(ev.key === 'Enter'){ ev.preventDefault(); commit(); } });
     inp.addEventListener('blur', commit);
   });
-  box.querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', () => {
-    const id = b.dataset.del;
-    const node = catById(id);
-    if(!node) return;
-    const sub = subtreeIds(id);
-    const count = exp.filter(e => sub.indexOf(e.cat) > -1).length;
-    const msg = 'تحذف «' + node.name + '»' + (kidsOf(id).length ? ' وكل اللي تحته' : '') + '؟' +
-      (count ? '\n\nفيه ' + count + ' مصروف متسجل عليه، هيتنقل للبند اللي فوقه.' : '');
-    if(!confirm(msg)) return;
-    deleteCat(id);
-    renderCats(); renderToday(); if(view === 'log') renderLog();
-    toast('اتحذف');
-  }));
 }
 
 function subtreeTotal(id){
@@ -937,6 +1062,145 @@ function renderCats(){
   const box = el('catsTree');
   box.innerHTML = treeHTML(null, null, true) + (addingUnder === '__root__' ? rootAddHTML() : '');
   wireTree(box, true);
+}
+
+/* ================= خيارات البند: منيو / نقل / حذف ================= */
+let menuNode = null, moveNode = null, delNode = null;
+
+function openCatMenu(id){
+  const node = catById(id);
+  if(!node) return;
+  menuNode = id;
+  el('menuTitle').textContent = pathStr(id);
+  const sibs = kidsOf(node.parent);
+  const i = sibs.findIndex(c => c.id === id);
+  const items = [
+    {act: 'child',  label: '+ إضافة بند جواه'},
+    {act: 'rename', label: '✎ تغيير الاسم'},
+    {act: 'up',     label: '↑ تحريك لأعلى', off: i <= 0},
+    {act: 'down',   label: '↓ تحريك لأسفل', off: i >= sibs.length - 1},
+    {act: 'move',   label: '↪ نقله جوه بند تاني'},
+    {act: 'del',    label: '🗑 حذف البند', danger: true}
+  ];
+  el('menuList').innerHTML = items.map(it =>
+    '<button class="menuItem' + (it.off ? ' off' : '') + (it.danger ? ' danger' : '') + '" data-act="' + it.act + '" type="button"' +
+    (it.off ? ' disabled' : '') + '>' + it.label + '</button>'
+  ).join('');
+  el('sheetMenu').hidden = false;
+}
+
+function runCatMenu(act){
+  const id = menuNode;
+  if(!id || !catById(id)) return;
+  el('sheetMenu').hidden = true;
+  if(act === 'child'){
+    addingUnder = id; renaming = null; expanded.add(id);
+    renderCats();
+    const inp = el('catsTree').querySelector('[data-newinput]');
+    if(inp) inp.focus();
+    return;
+  }
+  if(act === 'rename'){
+    renaming = id; addingUnder = null;
+    renderCats();
+    /* بعد ما الشيت يتقفل ويرجع الفوكس للصفحة، عشان الحقل ميتقفلش على طول */
+    setTimeout(() => {
+      const inp = el('catsTree').querySelector('[data-rename-input]');
+      if(inp){ inp.focus(); inp.select(); }
+    }, 90);
+    return;
+  }
+  if(act === 'up' || act === 'down'){
+    const snapC = cats.slice(), snapE = exp.slice();
+    if(!moveCat(id, act === 'up' ? -1 : 1)) return;
+    renderCats();
+    toast(act === 'up' ? 'اتحرك لفوق' : 'اتحرك لتحت', 'تراجع', () => {
+      saveCats(snapC); saveExp(snapE); renderCats();
+    });
+    return;
+  }
+  if(act === 'move'){ openMoveSheet(id); return; }
+  if(act === 'del'){ openDeleteSheet(id); return; }
+}
+
+function openMoveSheet(id){
+  const node = catById(id);
+  if(!node) return;
+  moveNode = id;
+  const banned = subtreeIds(id);
+  const cur = node.parent || null;
+  el('moveTitle').textContent = 'نقل «' + node.name + '» جوه…';
+  let h = '<button class="menuItem' + (cur === null ? ' cur' : '') + '" data-target="__root__" type="button">المستوى الأول (بره أي بند)</button>';
+  h += moveTreeHTML(null, banned, cur, 0);
+  el('moveList').innerHTML = h;
+  el('sheetMove').hidden = false;
+}
+
+function moveTreeHTML(pid, banned, cur, depth){
+  return kidsOf(pid).filter(k => banned.indexOf(k.id) === -1).map(k => {
+    const inner = kidsOf(k.id).filter(x => banned.indexOf(x.id) === -1);
+    let h = '<button class="menuItem mv' + (cur === k.id ? ' cur' : '') + '" data-target="' + k.id + '" type="button" style="padding-right:' + (14 + depth * 14) + 'px">' +
+      esc(k.name) + (inner.length ? '<span class="mvHas">›</span>' : '') + '</button>';
+    if(inner.length) h += moveTreeHTML(k.id, banned, cur, depth + 1);
+    return h;
+  }).join('');
+}
+
+function doMove(target){
+  const id = moveNode;
+  if(!id) return;
+  const node = catById(id);
+  el('sheetMove').hidden = true;
+  if(!node) return;
+  const to = target === '__root__' ? null : target;
+  if(to === (node.parent || null)){ toast('هو أصلاً في المكان ده'); return; }
+  const snapC = cats.slice(), snapE = exp.slice();
+  if(!moveCatTo(id, to)){ toast('مش ينفع ينقل جوه نفسه'); return; }
+  renderCats();
+  const where = to ? 'جوه «' + catById(to).name + '»' : 'للمستوى الأول';
+  toast('اتنقل «' + node.name + '» ' + where, 'تراجع', () => {
+    saveCats(snapC); saveExp(snapE); renderCats();
+  });
+}
+
+function openDeleteSheet(id){
+  const node = catById(id);
+  if(!node) return;
+  delNode = id;
+  const doomed = subtreeIds(id);
+  const rows = exp.filter(e => doomed.indexOf(e.cat) > -1);
+  const count = rows.length;
+  const sum = rows.reduce((s, e) => s + e.amt, 0);
+  const kids = kidsOf(id).length;
+  const upName = node.parent ? '«' + catById(node.parent).name + '»' : 'غير المصنفة';
+  el('delTitle').textContent = 'حذف «' + node.name + '»';
+  el('delInfo').textContent =
+    (kids ? 'هيتحذف معاه ' + kids + ' بند تحته. ' : '') +
+    (count ? 'عليه ' + count + ' مصروف بإجمالي ' + money(sum) + '. اختار المصاريف تعمل إيه.' : 'مفيش مصاريف متسجلة عليه.');
+  let h = '';
+  if(count){
+    h += '<button class="primary" data-delmode="keep" type="button">احذف البند وانقل المصاريف لـ' + upName + '</button>';
+    h += '<button class="danger" data-delmode="purge" type="button">احذف البند ومصاريفه (' + count + ')</button>';
+  }else{
+    h += '<button class="primary" data-delmode="keep" type="button">احذف البند</button>';
+  }
+  el('delBtns').innerHTML = h;
+  el('sheetDel').hidden = false;
+}
+
+function doDelete(mode){
+  const id = delNode;
+  const node = catById(id);
+  el('sheetDel').hidden = true;
+  if(!node) return;
+  const name = node.name;
+  const snap = deleteCat(id, mode);
+  if(!snap) return;
+  renderCats(); renderToday(); if(view === 'log') renderLog(); if(view === 'reports') renderReports();
+  toast('اتحذف «' + name + '»', 'تراجع', () => {
+    saveCats(snap.cats); saveExp(snap.exp);
+    renderCats(); renderToday(); if(view === 'log') renderLog(); if(view === 'reports') renderReports();
+  });
 }
 
 /* ================= reports ================= */
@@ -1220,7 +1484,7 @@ function applyRestore(data){
   const expOk = data.exp.every(e => e && typeof e.amt === 'number' && isFinite(e.amt) && typeof e.d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(e.d));
   if(!catsOk || !expOk) return 'الملف فيه بيانات مش مفهومة';
   saveExp(data.exp.slice());
-  saveCats(data.cats.slice());
+  saveCats(normalizeCats(data.cats));
   return 'ok';
 }
 
@@ -1266,6 +1530,7 @@ function initPWA(){
 /* ================= init ================= */
 function init(){
   seed();
+  migrateCats();
   el('dateInput').value = todayISO();
   if(pref.lastCat && catById(pref.lastCat)) setDraftCat(pref.lastCat);
 
@@ -1290,9 +1555,26 @@ function init(){
   document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => {
     if(b.dataset.close === 'cat') el('sheetCat').hidden = true;
     if(b.dataset.close === 'edit') closeEdit();
+    if(b.dataset.close === 'menu') el('sheetMenu').hidden = true;
+    if(b.dataset.close === 'move') el('sheetMove').hidden = true;
+    if(b.dataset.close === 'del') el('sheetDel').hidden = true;
   }));
 
   document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => go(b.dataset.view)));
+
+  el('menuList').addEventListener('click', ev => {
+    const b = ev.target.closest('[data-act]');
+    if(!b || b.disabled) return;
+    runCatMenu(b.dataset.act);
+  });
+  el('moveList').addEventListener('click', ev => {
+    const b = ev.target.closest('[data-target]');
+    if(b) doMove(b.dataset.target);
+  });
+  el('delBtns').addEventListener('click', ev => {
+    const b = ev.target.closest('[data-delmode]');
+    if(b) doDelete(b.dataset.delmode);
+  });
 
   el('eSave').addEventListener('click', onEditSave);
   el('eDel').addEventListener('click', onEditDelete);
